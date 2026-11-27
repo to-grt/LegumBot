@@ -2,10 +2,10 @@
 
 Le bot pc-deals-bot (qui tourne sur la même machine) enregistre chaque deal
 dans une base SQLite avec la colonne matched_watch renseignée quand le deal
-correspond à une recherche. Ce cog interroge cette base toutes les minutes et
-envoie les deals pas encore annoncés en MP et/ou dans un salon, puis les
-marque comme annoncés dans une table dédiée (discord_announced) pour ne
-jamais notifier deux fois.
+correspond à une recherche. Ce cog interroge cette base une fois par heure,
+de 9h à 20h, et envoie les deals pas encore annoncés en MP et/ou dans un
+salon, puis les marque comme annoncés dans une table dédiée
+(discord_announced) pour ne jamais notifier deux fois.
 
 Routage par recherche : "routes" associe un nom de watch (côté pc-deals-bot)
 à une liste d'IDs d'utilisateurs à prévenir en MP. Les watches absentes de
@@ -16,14 +16,20 @@ dans channel_ids.
 import asyncio
 import logging
 import sqlite3
+from datetime import time as dt_time
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import discord
 from discord.ext import commands, tasks
 
 log = logging.getLogger("legum_bot.deals")
 
-CHECK_INTERVAL_SECONDS = 60
+TZ = ZoneInfo("Europe/Paris")
+# Une annonce par heure, de 9h05 à 20h05 : pc-deals-bot scanne à l'heure pile,
+# les 5 minutes de décalage lui laissent le temps de finir son passage. Rien la
+# nuit, les deals tombés entre 20h et 9h partent à la première annonce du matin.
+CHECK_TIMES = [dt_time(hour=h, minute=5, tzinfo=TZ) for h in range(9, 21)]
 # Un passage manuel de pc-deals-bot ne doit pas bloquer le bot indéfiniment.
 SCAN_TIMEOUT_SECONDS = 180
 
@@ -175,7 +181,7 @@ class DealsCog(commands.Cog):
             log.info("%d deal(s) annoncé(s) sur Discord", announced)
         return announced
 
-    @tasks.loop(seconds=CHECK_INTERVAL_SECONDS)
+    @tasks.loop(time=CHECK_TIMES)
     async def check_deals(self):
         await self._announce_pending()
 
